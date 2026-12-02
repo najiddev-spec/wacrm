@@ -1,24 +1,43 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, MessageSquare, Trash2, Zap } from "lucide-react";
+import { Loader2, MessageSquare, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  InteractiveBuilder,
+  blankButtonsPayload,
+} from "@/components/interactive/interactive-builder";
 
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { QuickReply } from "@/types";
-import { interactivePayloadPreviewText } from "@/lib/whatsapp/interactive";
+import {
+  interactivePayloadPreviewText,
+  type InteractiveMessagePayload,
+} from "@/lib/whatsapp/interactive";
 
 interface QuickReplyPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPick: (qr: QuickReply) => void;
+}
+
+interface QuickReplyDraft {
+  id?: string;
+  title: string;
+  kind: "text" | "interactive";
+  content_text: string;
+  interactive_payload: InteractiveMessagePayload;
 }
 
 /**
@@ -35,6 +54,80 @@ export function QuickReplyPicker({
   const [items, setItems] = useState<QuickReply[]>([]);
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<QuickReplyDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function reloadItems() {
+    const res = await fetch("/api/quick-replies", { cache: "no-store" });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) setItems((data.quick_replies as QuickReply[]) ?? []);
+    else throw new Error("load_failed");
+  }
+
+  function addQuickReply() {
+    setDraft({
+      title: "",
+      kind: "text",
+      content_text: "",
+      interactive_payload: blankButtonsPayload(),
+    });
+  }
+
+  function editQuickReply(qr: QuickReply) {
+    setDraft({
+      id: qr.id,
+      title: qr.title,
+      kind: qr.kind,
+      content_text: qr.content_text ?? "",
+      interactive_payload: qr.interactive_payload ?? blankButtonsPayload(),
+    });
+  }
+
+  async function saveQuickReply() {
+    if (!draft) return;
+    if (!draft.title.trim()) {
+      toast.error(t("quickReplyTitleRequired"));
+      return;
+    }
+    if (draft.kind === "text" && !draft.content_text.trim()) {
+      toast.error(t("quickReplyTextRequired"));
+      return;
+    }
+
+    const payload = draft.kind === "text"
+      ? { title: draft.title, kind: "text", content_text: draft.content_text }
+      : {
+          title: draft.title,
+          kind: "interactive",
+          interactive_payload: draft.interactive_payload,
+        };
+
+    setSaving(true);
+    try {
+      const res = await fetch(
+        draft.id ? `/api/quick-replies/${encodeURIComponent(draft.id)}` : "/api/quick-replies",
+        {
+          method: draft.id ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "save_failed");
+
+      toast.success(t(draft.id ? "quickReplyUpdated" : "quickReplyCreated"));
+      setDraft(null);
+      await reloadItems();
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message !== "save_failed"
+          ? error.message
+          : t("quickReplySaveFailed"),
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function deleteQuickReply(qr: QuickReply) {
     if (!window.confirm(t("deleteQuickReplyConfirm", { title: qr.title }))) return;
@@ -75,10 +168,15 @@ export function QuickReplyPicker({
   }, [open]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-md">
+        <DialogHeader className="flex flex-row items-center justify-between gap-3">
           <DialogTitle>{t("quickReplies")}</DialogTitle>
+          <Button type="button" size="sm" onClick={addQuickReply}>
+            <Plus className="size-4" />
+            {t("newQuickReply")}
+          </Button>
         </DialogHeader>
         <div className="max-h-[60vh] overflow-y-auto">
           {loading ? (
@@ -118,6 +216,17 @@ export function QuickReplyPicker({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
+                    aria-label={t("editQuickReply", { title: qr.title })}
+                    title={t("editQuickReply", { title: qr.title })}
+                    onClick={() => editQuickReply(qr)}
+                    className="self-center text-muted-foreground hover:text-foreground"
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
                     disabled={deletingId === qr.id}
                     aria-label={t("deleteQuickReply", { title: qr.title })}
                     title={t("deleteQuickReply", { title: qr.title })}
@@ -135,7 +244,74 @@ export function QuickReplyPicker({
             </ul>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!draft} onOpenChange={(isOpen) => !isOpen && !saving && setDraft(null)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {draft?.id ? t("editQuickReplyTitle") : t("newQuickReplyTitle")}
+            </DialogTitle>
+            <DialogDescription>{t("quickReplyEditorDescription")}</DialogDescription>
+          </DialogHeader>
+          {draft && (
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto">
+              <div>
+                <label className="mb-1 block text-xs text-muted-foreground">
+                  {t("quickReplyNameLabel")}
+                </label>
+                <Input
+                  value={draft.title}
+                  onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                  placeholder={t("quickReplyNamePlaceholder")}
+                  className="bg-muted text-foreground"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={draft.kind === "text" ? "default" : "outline"}
+                  onClick={() => setDraft({ ...draft, kind: "text" })}
+                >
+                  {t("quickReplyTextKind")}
+                </Button>
+                <Button
+                  type="button"
+                  variant={draft.kind === "interactive" ? "default" : "outline"}
+                  onClick={() => setDraft({ ...draft, kind: "interactive" })}
+                >
+                  {t("quickReplyInteractiveKind")}
+                </Button>
+              </div>
+              {draft.kind === "text" ? (
+                <Textarea
+                  value={draft.content_text}
+                  onChange={(event) => setDraft({ ...draft, content_text: event.target.value })}
+                  placeholder={t("quickReplyMessagePlaceholder")}
+                  className="min-h-28 bg-muted text-foreground"
+                />
+              ) : (
+                <InteractiveBuilder
+                  value={draft.interactive_payload}
+                  onChange={(interactive_payload) =>
+                    setDraft({ ...draft, interactive_payload })
+                  }
+                />
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDraft(null)} disabled={saving}>
+              {t("cancel")}
+            </Button>
+            <Button type="button" onClick={() => void saveQuickReply()} disabled={saving}>
+              {saving && <Loader2 className="size-4 animate-spin" />}
+              {t("saveQuickReply")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
