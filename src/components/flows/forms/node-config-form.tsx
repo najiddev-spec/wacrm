@@ -134,6 +134,31 @@ export function NodeConfigForm({
     case "collect_input":
       return (
         <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              {t("inputTypeLabel")}
+            </label>
+            <Select
+              value={
+                ((cfg as { input_type?: string }).input_type ?? "text") as
+                  | "text"
+                  | "audio"
+                  | "text_or_audio"
+                  | "image"
+              }
+              onValueChange={(value) => onUpdateConfig({ input_type: value })}
+            >
+              <SelectTrigger className="bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="text">{t("textReply")}</SelectItem>
+                <SelectItem value="audio">{t("audioReply")}</SelectItem>
+                <SelectItem value="text_or_audio">{t("textOrAudioReply")}</SelectItem>
+                <SelectItem value="image">{t("imageReply")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <TextRow
             label={t("promptToCustomer")}
             value={(cfg as { prompt_text?: string }).prompt_text ?? ""}

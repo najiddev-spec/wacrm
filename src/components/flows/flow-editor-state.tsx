@@ -62,7 +62,11 @@ import { NODE_META, slugify, type BuilderNode, type NodeType } from "./shared";
 export interface BuilderState {
   name: string;
   description: string;
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
+  trigger_type:
+    | "keyword"
+    | "first_inbound_message"
+    | "any_inbound_message"
+    | "manual";
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
   status: FlowRow["status"];
@@ -189,6 +193,7 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
       };
     case "collect_input":
       return {
+        input_type: "text",
         prompt_text: "",
         var_key: "answer",
         next_node_key: "",

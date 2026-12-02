@@ -41,7 +41,11 @@ export interface ValidationIssue {
 
 interface FlowInput {
   name: string;
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
+  trigger_type:
+    | "keyword"
+    | "first_inbound_message"
+    | "any_inbound_message"
+    | "manual";
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
 }
@@ -284,7 +288,7 @@ function validateTrigger(
       }
     }
   }
-  // first_inbound_message / manual have no config; nothing to validate.
+  // Non-keyword triggers have no config; nothing to validate.
 
   return issues;
 }
@@ -655,9 +659,25 @@ function validateNode(
     case "collect_input": {
       const cfg = node.config as {
         prompt_text?: string;
+        input_type?: string;
         var_key?: string;
         next_node_key?: string;
       };
+      if (
+        cfg.input_type !== undefined &&
+        cfg.input_type !== "text" &&
+        cfg.input_type !== "audio" &&
+        cfg.input_type !== "text_or_audio" &&
+        cfg.input_type !== "image"
+      ) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "input_type",
+          message: t("collectInputTypeInvalid"),
+        });
+      }
       if (!cfg.prompt_text?.trim()) {
         issues.push({
           severity: "error",
