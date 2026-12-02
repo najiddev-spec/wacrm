@@ -171,13 +171,15 @@ export function QuickReplyPicker({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-md">
-        <DialogHeader className="flex flex-row items-center justify-between gap-3">
+        <DialogHeader className="pr-10">
           <DialogTitle>{t("quickReplies")}</DialogTitle>
-          <Button type="button" size="sm" onClick={addQuickReply}>
+        </DialogHeader>
+        <div className="flex justify-end">
+          <Button type="button" size="sm" onClick={addQuickReply} className="shrink-0">
             <Plus className="size-4" />
             {t("newQuickReply")}
           </Button>
-        </DialogHeader>
+        </div>
         <div className="max-h-[60vh] overflow-y-auto">
           {loading ? (
             <div className="flex justify-center py-8">
