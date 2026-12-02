@@ -216,6 +216,37 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
   }
 }
 
+const COLLECT_INPUT_TYPES = new Set(["text", "audio", "text_or_audio", "image"]);
+const LEGACY_COLLECT_INPUT_FIELDS = [
+  "image_var_key",
+  "missing_image_prompt",
+  "missing_description_prompt",
+  "completion_prompt",
+  "done_keyword",
+] as const;
+
+function normalizeLoadedNodeConfig(
+  nodeType: NodeType,
+  config: Record<string, unknown>,
+): Record<string, unknown> {
+  if (nodeType !== "collect_input") return config;
+
+  const normalized = { ...config };
+  for (const field of LEGACY_COLLECT_INPUT_FIELDS) delete normalized[field];
+
+  if (
+    typeof normalized.input_type === "string" &&
+    !COLLECT_INPUT_TYPES.has(normalized.input_type)
+  ) {
+    // Older flows may still store the removed paired reply type. Keep
+    // their text/voice collection usable and let customers collect an
+    // image in a separate image-mode node.
+    normalized.input_type = "text_or_audio";
+  }
+
+  return normalized;
+}
+
 export function applyNodePositions(
   nodes: BuilderNode[],
   positions: Record<string, { x: number; y: number }>,
@@ -276,7 +307,10 @@ export function FlowEditorProvider({
     nodes: initialNodes.map((n) => ({
       node_key: n.node_key,
       node_type: n.node_type as NodeType,
-      config: n.config as Record<string, unknown>,
+      config: normalizeLoadedNodeConfig(
+        n.node_type as NodeType,
+        n.config as Record<string, unknown>,
+      ),
       position_x: n.position_x,
       position_y: n.position_y,
     })),
