@@ -1562,6 +1562,8 @@
     "validation": {
       "noIssues": "No issues. Ready to activate.",
       "summary": "{errorCount} {errorCount, plural, =1 {error} other {errors}}, {warningCount} {warningCount, plural, =1 {warning} other {warnings}}",
+      "minimizeIssues": "Minimize error list",
+      "expandIssues": "Expand error list",
       "jumpToNode": "Jump to node {key}"
     },
     "editorState": {

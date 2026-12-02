@@ -1562,6 +1562,8 @@
     "validation": {
       "noIssues": "문제가 없습니다. 활성화할 준비가 되었습니다.",
       "summary": "오류 {errorCount}건, 경고 {warningCount}건",
+      "minimizeIssues": "오류 목록 축소",
+      "expandIssues": "오류 목록 펼치기",
       "jumpToNode": "{key} 노드로 이동"
     },
     "editorState": {

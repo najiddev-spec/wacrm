@@ -17,7 +17,8 @@
  * concept). User can switch to List to address them.
  */
 
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, CircleCheck } from "lucide-react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import type { ValidationIssue } from "@/lib/flows/validate";
@@ -26,6 +27,7 @@ import { useFlowEditor } from "./flow-editor-state";
 export function ValidationPanel() {
   const { issues, requestFlash } = useFlowEditor();
   const t = useTranslations("Flows.validation");
+  const [minimized, setMinimized] = useState(false);
 
   if (issues.length === 0) {
     // Slate-950 base + emerald accents so the panel stays readable when
@@ -47,15 +49,32 @@ export function ValidationPanel() {
         errors.length > 0 ? "border-red-500/40" : "border-amber-500/40",
       )}
     >
-      <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-        {errors.length > 0 ? (
-          <CircleAlert className="h-4 w-4 text-red-400" />
-        ) : (
-          <CircleAlert className="h-4 w-4 text-amber-400" />
-        )}
-        {t("summary", { errorCount: errors.length, warningCount: warnings.length })}
+      <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          {errors.length > 0 ? (
+            <CircleAlert className="h-4 w-4 text-red-400" />
+          ) : (
+            <CircleAlert className="h-4 w-4 text-amber-400" />
+          )}
+          {t("summary", { errorCount: errors.length, warningCount: warnings.length })}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMinimized((value) => !value)}
+          aria-expanded={!minimized}
+          aria-controls="flow-validation-issues"
+          aria-label={minimized ? t("expandIssues") : t("minimizeIssues")}
+          title={minimized ? t("expandIssues") : t("minimizeIssues")}
+          className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {minimized ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </button>
       </div>
-      <div className="flex flex-col gap-1">
+      <div id="flow-validation-issues" hidden={minimized} className="flex flex-col gap-1">
         {issues.map((i, ix) => (
           <IssueLine key={ix} issue={i} onJump={requestFlash} t={t} />
         ))}
