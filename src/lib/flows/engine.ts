@@ -356,6 +356,7 @@ async function findEntryFlow(
   message: ParsedInbound,
   isFirstInbound: boolean,
   isConversationReopened: boolean,
+  isNewInquiryStart: boolean,
 ): Promise<FlowRow | null> {
   // A tap used to be rejected outright here, on the reasoning that
   // interactive replies are responses to existing prompts. That holds
@@ -396,7 +397,7 @@ async function findEntryFlow(
       return flow;
     } else if (
       flow.trigger_type === "any_inbound_message" &&
-      (isFirstInbound || isConversationReopened) &&
+      (isFirstInbound || isConversationReopened || isNewInquiryStart) &&
       !anyInboundFallback
     ) {
       // Catch-all flows are a fallback: a matching keyword or a dedicated
@@ -1025,6 +1026,7 @@ export async function dispatchInboundToFlows(
   input: DispatchInboundInput & {
     isFirstInboundMessage: boolean;
     isConversationReopened?: boolean;
+    isNewInquiryStart?: boolean;
   },
 ): Promise<DispatchInboundResult> {
   const db = supabaseAdmin();
@@ -1040,6 +1042,14 @@ export async function dispatchInboundToFlows(
       input.accountId,
       input.contactId,
     );
+
+    // A New quick reply explicitly starts a separate enquiry. End any
+    // stale run left behind by the previous handoff before matching the
+    // entry flow, otherwise this button would be consumed as a reply to
+    // the old run.
+    if (input.isNewInquiryStart && activeRun) {
+      await endRun(db, activeRun.id, "cancelled", "new_inquiry_started");
+    }
 
     if (resetText) {
       const dupe = await isDuplicateInbound(
@@ -1105,7 +1115,7 @@ export async function dispatchInboundToFlows(
     // Idempotency — only matters if there's already a run for this
     // contact. For new runs, the partial unique index catches duplicate
     // starts at INSERT time.
-    if (activeRun) {
+    if (activeRun && !input.isNewInquiryStart) {
       ownedRunId = activeRun.id;
       const dupe = await isDuplicateInbound(
         db,
@@ -1153,6 +1163,7 @@ export async function dispatchInboundToFlows(
       input.message,
       input.isFirstInboundMessage,
       input.isConversationReopened ?? false,
+      input.isNewInquiryStart ?? false,
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };

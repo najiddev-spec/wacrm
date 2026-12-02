@@ -628,12 +628,25 @@ async function processMessage(
   if (!contactOutcome) return
   const contactRecord = contactOutcome.contact
 
+  // The saved "New" quick reply is a deliberate request for a fresh
+  // repair enquiry. Keep the finished conversation as history and start
+  // a new thread before storing this tap so the next flow run is scoped to
+  // the new conversation.
+  const startsNewInquiry = isNewInquiryReply(message)
+
   // Find or create conversation
-  const convResult = await findOrCreateConversation(
-    accountId,
-    configOwnerUserId,
-    contactRecord.id
-  )
+  const convResult = startsNewInquiry
+    ? await startNewInquiryConversation(
+        accountId,
+        configOwnerUserId,
+        contactRecord.id,
+        message.id
+      )
+    : await findOrCreateConversation(
+        accountId,
+        configOwnerUserId,
+        contactRecord.id
+      )
   if (!convResult) return
   const conversation = convResult.conversation
 
@@ -861,6 +874,7 @@ async function processMessage(
               },
     isFirstInboundMessage,
     isConversationReopened,
+    isNewInquiryStart: startsNewInquiry,
   })
   const flowConsumed = flowResult.consumed
 
@@ -1407,26 +1421,15 @@ async function findOrCreateConversation(
   configOwnerUserId: string,
   contactId: string,
 ) {
-  // Look for an existing conversation in this account, oldest-first.
-  //
-  // We deliberately do NOT use `.single()` here. `.single()` errors on
-  // *both* 0 rows and ≥2 rows, and the old code treated any error as
-  // "none found" and inserted a new row. So once two conversations
-  // existed for a contact (from a race — Meta retries a delivery, or a
-  // batch fans out to concurrent runs), every subsequent inbound
-  // message errored on the lookup and created yet another conversation,
-  // snowballing into a wall of duplicate chats (issue #363).
-  //
-  // Ordering oldest-first and taking one row makes the lookup resolve to
-  // the same canonical survivor the dedup migration (036) keeps, so any
-  // pre-existing duplicates converge instead of compounding.
+  // Reuse the current thread when one is open. If all threads are closed,
+  // continue the most recent one unless the customer explicitly taps New.
   const { data: existingRows, error: findError } = await supabaseAdmin()
     .from('conversations')
     .select('*')
     .eq('account_id', accountId)
     .eq('contact_id', contactId)
-    .order('created_at', { ascending: true })
-    .limit(1)
+    .order('created_at', { ascending: false })
+    .limit(20)
 
   if (findError) {
     console.error('Error finding conversation:', findError)
@@ -1434,7 +1437,9 @@ async function findOrCreateConversation(
   }
 
   if (existingRows && existingRows.length > 0) {
-    return { conversation: existingRows[0], created: false }
+    const current = existingRows.find((row: { status: string }) => row.status !== 'closed')
+      ?? existingRows[0]
+    return { conversation: current, created: false }
   }
 
   // Create new conversation. Same tenancy + audit split as
@@ -1460,10 +1465,12 @@ async function findOrCreateConversation(
         .select('*')
         .eq('account_id', accountId)
         .eq('contact_id', contactId)
-        .order('created_at', { ascending: true })
-        .limit(1)
+        .order('created_at', { ascending: false })
+        .limit(20)
       if (raced && raced.length > 0) {
-        return { conversation: raced[0], created: false }
+        const current = raced.find((row: { status: string }) => row.status !== 'closed')
+          ?? raced[0]
+        return { conversation: current, created: false }
       }
     }
     console.error('Error creating conversation:', createError)
@@ -1471,4 +1478,48 @@ async function findOrCreateConversation(
   }
 
   return { conversation: newConv, created: true }
+}
+
+function isNewInquiryReply(message: WhatsAppMessage): boolean {
+  const reply = message.interactive?.button_reply
+  if (!reply) return false
+  const title = reply.title?.trim().toLowerCase()
+  const id = reply.id?.trim().toLowerCase()
+  return title === 'new' || id === 'new' || id === 'start_new_inquiry'
+}
+
+async function startNewInquiryConversation(
+  accountId: string,
+  configOwnerUserId: string,
+  contactId: string,
+  metaMessageId: string
+) {
+  const { data, error } = await supabaseAdmin().rpc(
+    'start_new_inquiry_conversation',
+    {
+      p_account_id: accountId,
+      p_user_id: configOwnerUserId,
+      p_contact_id: contactId,
+      p_message_id: metaMessageId,
+    }
+  )
+
+  const result = Array.isArray(data) ? data[0] : data
+  if (error || !result?.conversation_id) {
+    console.error('[webhook] could not start new inquiry conversation:', error)
+    return null
+  }
+
+  const { data: conversation, error: findError } = await supabaseAdmin()
+    .from('conversations')
+    .select('*')
+    .eq('id', result.conversation_id)
+    .single()
+
+  if (findError || !conversation) {
+    console.error('[webhook] could not load new inquiry conversation:', findError)
+    return null
+  }
+
+  return { conversation, created: result.created === true }
 }

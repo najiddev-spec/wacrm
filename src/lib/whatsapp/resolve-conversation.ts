@@ -156,10 +156,9 @@ export async function resolveConversationByPhone(
 }
 
 /**
- * Find (oldest-first) or create the single conversation for
- * `(accountId, contactId)`. Handles the unique-index race the same way
- * the inbound webhook does: on a 23505 from a concurrent create,
- * re-resolve the winning row rather than failing the send.
+ * Find the current conversation or create one for `(accountId, contactId)`.
+ * Prefer an open thread, then the most recent closed thread. Handles the
+ * active-conversation unique-index race by resolving the winning row.
  */
 async function findOrCreateConversationRow(
   db: SupabaseClient,
@@ -169,11 +168,11 @@ async function findOrCreateConversationRow(
 ): Promise<{ id: string; created: boolean }> {
   const { data: existing, error: findErr } = await db
     .from('conversations')
-    .select('id')
+    .select('id, status')
     .eq('account_id', accountId)
     .eq('contact_id', contactId)
-    .order('created_at', { ascending: true })
-    .limit(1);
+    .order('created_at', { ascending: false })
+    .limit(20);
 
   if (findErr) {
     console.error('[resolve-conversation] conversation lookup error:', findErr);
@@ -181,7 +180,9 @@ async function findOrCreateConversationRow(
   }
 
   if (existing && existing.length > 0) {
-    return { id: existing[0].id, created: false };
+    const current = existing.find((row: { status: string }) => row.status !== 'closed')
+      ?? existing[0];
+    return { id: current.id, created: false };
   }
 
   const { data: newConv, error: convErr } = await db
@@ -198,13 +199,15 @@ async function findOrCreateConversationRow(
     if (isUniqueViolation(convErr)) {
       const { data: raced } = await db
         .from('conversations')
-        .select('id')
+        .select('id, status')
         .eq('account_id', accountId)
         .eq('contact_id', contactId)
-        .order('created_at', { ascending: true })
-        .limit(1);
+        .order('created_at', { ascending: false })
+        .limit(20);
       if (raced && raced.length > 0) {
-        return { id: raced[0].id, created: false };
+        const current = raced.find((row: { status: string }) => row.status !== 'closed')
+          ?? raced[0];
+        return { id: current.id, created: false };
       }
     }
     console.error('[resolve-conversation] conversation create error:', convErr);
