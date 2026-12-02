@@ -62,11 +62,7 @@ import { NODE_META, slugify, type BuilderNode, type NodeType } from "./shared";
 export interface BuilderState {
   name: string;
   description: string;
-  trigger_type:
-    | "keyword"
-    | "first_inbound_message"
-    | "any_inbound_message"
-    | "manual";
+  trigger_type: "keyword" | "first_inbound_message" | "manual";
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
   status: FlowRow["status"];
@@ -193,16 +189,8 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
       };
     case "collect_input":
       return {
-        input_type: "text",
         prompt_text: "",
         var_key: "answer",
-        image_var_key: "photo_url",
-        missing_image_prompt: "Thanks! Now send a photo of the product.",
-        missing_description_prompt:
-          "Thanks! Now briefly describe the issue in text or a voice message.",
-        completion_prompt:
-          "We have your image and description. Send any extra details by text or voice, then type DONE to submit.",
-        done_keyword: "DONE",
         next_node_key: "",
       };
     case "condition":

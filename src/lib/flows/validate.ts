@@ -41,11 +41,7 @@ export interface ValidationIssue {
 
 interface FlowInput {
   name: string;
-  trigger_type:
-    | "keyword"
-    | "first_inbound_message"
-    | "any_inbound_message"
-    | "manual";
+  trigger_type: "keyword" | "first_inbound_message" | "manual";
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
 }
@@ -288,7 +284,7 @@ function validateTrigger(
       }
     }
   }
-  // Non-keyword triggers have no config; nothing to validate.
+  // first_inbound_message / manual have no config; nothing to validate.
 
   return issues;
 }
@@ -659,31 +655,9 @@ function validateNode(
     case "collect_input": {
       const cfg = node.config as {
         prompt_text?: string;
-        input_type?: string;
         var_key?: string;
-        image_var_key?: string;
-        missing_image_prompt?: string;
-        missing_description_prompt?: string;
-        completion_prompt?: string;
-        done_keyword?: string;
         next_node_key?: string;
       };
-      if (
-        cfg.input_type !== undefined &&
-        cfg.input_type !== "text" &&
-        cfg.input_type !== "audio" &&
-        cfg.input_type !== "text_or_audio" &&
-        cfg.input_type !== "image" &&
-        cfg.input_type !== "text_audio_or_image"
-      ) {
-        issues.push({
-          severity: "error",
-          scope: "node",
-          node_key: node.node_key,
-          field: "input_type",
-          message: t("collectInputTypeInvalid"),
-        });
-      }
       if (!cfg.prompt_text?.trim()) {
         issues.push({
           severity: "error",
@@ -709,69 +683,6 @@ function validateNode(
           field: "var_key",
           message: t("invalidVarKey", { key: cfg.var_key }),
         });
-      }
-      if (cfg.input_type === "text_audio_or_image") {
-        if (!cfg.image_var_key?.trim()) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "image_var_key",
-            message: t("collectNeedsImageVarKey"),
-          });
-        } else if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(cfg.image_var_key)) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "image_var_key",
-            message: t("invalidVarKey", { key: cfg.image_var_key }),
-          });
-        } else if (cfg.image_var_key === cfg.var_key) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "image_var_key",
-            message: t("collectPairKeysMustDiffer"),
-          });
-        }
-        if (!cfg.missing_image_prompt?.trim()) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "missing_image_prompt",
-            message: t("collectNeedsMissingImagePrompt"),
-          });
-        }
-        if (!cfg.missing_description_prompt?.trim()) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "missing_description_prompt",
-            message: t("collectNeedsMissingDescriptionPrompt"),
-          });
-        }
-        if (!cfg.completion_prompt?.trim()) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "completion_prompt",
-            message: t("collectNeedsCompletionPrompt"),
-          });
-        }
-        if (!cfg.done_keyword?.trim()) {
-          issues.push({
-            severity: "error",
-            scope: "node",
-            node_key: node.node_key,
-            field: "done_keyword",
-            message: t("collectNeedsDoneKeyword"),
-          });
-        }
       }
       if (!cfg.next_node_key) {
         issues.push({
