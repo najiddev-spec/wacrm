@@ -134,15 +134,97 @@ export function NodeConfigForm({
     case "collect_input":
       return (
         <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              {t("inputTypeLabel")}
+            </label>
+            <Select
+              value={
+                ((cfg as { input_type?: string }).input_type ?? "text") as
+                  | "text"
+                  | "audio"
+                  | "text_or_audio"
+                  | "image"
+                  | "text_audio_or_image"
+              }
+              onValueChange={(value) => onUpdateConfig({ input_type: value })}
+            >
+              <SelectTrigger className="bg-muted">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="text">{t("textReply")}</SelectItem>
+                <SelectItem value="audio">{t("audioReply")}</SelectItem>
+                <SelectItem value="text_or_audio">{t("textOrAudioReply")}</SelectItem>
+                <SelectItem value="image">{t("imageReply")}</SelectItem>
+                <SelectItem value="text_audio_or_image">
+                  {t("textAudioImageEitherOrder")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <TextRow
             label={t("promptToCustomer")}
             value={(cfg as { prompt_text?: string }).prompt_text ?? ""}
             onChange={(v) => onUpdateConfig({ prompt_text: v })}
             rows={2}
           />
+          {(cfg as { input_type?: string }).input_type ===
+            "text_audio_or_image" && (
+            <>
+              <TextRow
+                label={t("missingImagePromptLabel")}
+                value={(cfg as { missing_image_prompt?: string })
+                  .missing_image_prompt ?? ""}
+                onChange={(v) => onUpdateConfig({ missing_image_prompt: v })}
+                rows={2}
+              />
+              <TextRow
+                label={t("missingDescriptionPromptLabel")}
+                value={(cfg as { missing_description_prompt?: string })
+                  .missing_description_prompt ?? ""}
+                onChange={(v) =>
+                  onUpdateConfig({ missing_description_prompt: v })
+                }
+                rows={2}
+              />
+              <TextRow
+                label={t("completionPromptLabel")}
+                value={(cfg as { completion_prompt?: string })
+                  .completion_prompt ?? ""}
+                onChange={(v) => onUpdateConfig({ completion_prompt: v })}
+                rows={2}
+              />
+              <TextRow
+                label={t("doneKeywordLabel")}
+                value={(cfg as { done_keyword?: string }).done_keyword ?? ""}
+                onChange={(v) => onUpdateConfig({ done_keyword: v.trim() })}
+              />
+              <div>
+                <label className="mb-1 block text-xs text-muted-foreground">
+                  {t("imageVarKeyLabel")}
+                </label>
+                <Input
+                  value={(cfg as { image_var_key?: string }).image_var_key ?? ""}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      image_var_key: e.target.value.replace(/[^a-zA-Z0-9_]/g, ""),
+                    })
+                  }
+                  placeholder="photo_url"
+                  className="bg-muted font-mono text-xs"
+                />
+              </div>
+            </>
+          )}
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">
-              {t("varKeyLabel")}
+              {t(
+                (cfg as { input_type?: string }).input_type ===
+                  "text_audio_or_image"
+                  ? "descriptionVarKeyLabel"
+                  : "varKeyLabel",
+              )}
             </label>
             <Input
               value={(cfg as { var_key?: string }).var_key ?? ""}

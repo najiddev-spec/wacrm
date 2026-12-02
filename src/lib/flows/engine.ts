@@ -131,6 +131,8 @@ export function matchesKeywordTrigger(
  */
 export function entryTriggerTexts(message: ParsedInbound): string[] {
   if (message.kind === "text") return [message.text];
+  if (message.kind === "image") return message.caption ? [message.caption] : [];
+  if (message.kind === "audio") return [];
   return [...new Set([message.reply_title, message.reply_id])].filter(
     (v): v is string => Boolean(v && v.trim()),
   );
@@ -353,6 +355,8 @@ async function findEntryFlow(
   accountId: string,
   message: ParsedInbound,
   isFirstInbound: boolean,
+  isConversationReopened: boolean,
+  isResetCommand: boolean,
 ): Promise<FlowRow | null> {
   // A tap used to be rejected outright here, on the reasoning that
   // interactive replies are responses to existing prompts. That holds
@@ -376,6 +380,10 @@ async function findEntryFlow(
   if (error || !flows) return null;
 
   const typed = flows as FlowRow[];
+  if (isResetCommand) {
+    return typed.find((flow) => flow.trigger_type === "any_inbound_message") ?? null;
+  }
+  let anyInboundFallback: FlowRow | null = null;
   for (const flow of typed) {
     if (flow.trigger_type === "keyword") {
       const cfg = flow.trigger_config as KeywordTriggerConfig;
@@ -390,10 +398,19 @@ async function findEntryFlow(
       // `first_inbound_message` regardless of envelope) — flows were
       // the inconsistent half.
       return flow;
+    } else if (
+      flow.trigger_type === "any_inbound_message" &&
+      (isFirstInbound || isConversationReopened) &&
+      !anyInboundFallback
+    ) {
+      // Catch-all flows are a fallback: a matching keyword or a dedicated
+      // first-inbound flow takes precedence. This reusable intake starts
+      // for a new contact, or after the previous conversation was closed.
+      anyInboundFallback = flow;
     }
     // 'manual' triggers do not auto-start from inbound messages.
   }
-  return null;
+  return anyInboundFallback;
 }
 
 // ============================================================
@@ -712,8 +729,8 @@ async function advanceFromNodeKey(
       continue;
     }
     if (node.node_type === "collect_input") {
-      // Send the prompt and suspend. Customer's next TEXT reply will
-      // wake us up via handleReplyForActiveRun's collect_input branch.
+      // Send the prompt and suspend. The next reply matching input_type
+      // (text by default, or an image) wakes this node in handleReplyForActiveRun.
       const cfg = node.config as unknown as CollectInputNodeConfig;
       try {
         const { whatsapp_message_id } = await engineSendText({
@@ -986,11 +1003,20 @@ async function closeActiveRun(
 // ============================================================
 
 export async function dispatchInboundToFlows(
-  input: DispatchInboundInput & { isFirstInboundMessage: boolean },
+  input: DispatchInboundInput & {
+    isFirstInboundMessage: boolean;
+    isConversationReopened?: boolean;
+  },
 ): Promise<DispatchInboundResult> {
   const db = supabaseAdmin();
   let ownedRunId: string | null = null;
   try {
+    const resetMessage =
+      input.message.kind === "text" &&
+      input.message.text.trim().toUpperCase() === "RESET"
+        ? input.message
+        : null;
+    const isResetCommand = resetMessage !== null;
     const activeRun = await loadActiveRunForContact(
       db,
       input.accountId,
@@ -1000,7 +1026,32 @@ export async function dispatchInboundToFlows(
     // Idempotency — only matters if there's already a run for this
     // contact. For new runs, the partial unique index catches duplicate
     // starts at INSERT time.
-    if (activeRun) {
+    if (isResetCommand) {
+      const dupe = await isDuplicateInbound(
+        db,
+        input.accountId,
+        input.contactId,
+        input.message.meta_message_id,
+      );
+      if (dupe) {
+        return {
+          consumed: true,
+          flow_run_id: activeRun?.id,
+          outcome: "duplicate_inbound_ignored",
+        };
+      }
+      if (activeRun) {
+        ownedRunId = activeRun.id;
+        await logEvent(db, activeRun.id, "reply_received", activeRun.current_node_key, {
+          meta_message_id: input.message.meta_message_id,
+          reply_kind: "text",
+          reply_id: null,
+          text_length: resetMessage!.text.length,
+        });
+        await endRun(db, activeRun.id, "cancelled", "customer_reset");
+        ownedRunId = null;
+      }
+    } else if (activeRun) {
       ownedRunId = activeRun.id;
       const dupe = await isDuplicateInbound(
         db,
@@ -1047,12 +1098,24 @@ export async function dispatchInboundToFlows(
       input.accountId,
       input.message,
       input.isFirstInboundMessage,
+      input.isConversationReopened ?? false,
+      isResetCommand,
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
     }
     const nodes = await loadAllNodes(db, flow.id);
-    return startNewRun(db, flow, input, nodes);
+    const started = await startNewRun(db, flow, input, nodes);
+    if (isResetCommand && started.flow_run_id) {
+      await logEvent(db, started.flow_run_id, "reply_received", null, {
+        meta_message_id: input.message.meta_message_id,
+        reply_kind: "text",
+        reply_id: null,
+        text_length: resetMessage!.text.length,
+        reset_command: true,
+      });
+    }
+    return started;
   } catch (err) {
     console.error(
       "[flows] dispatchInboundToFlows threw:",
@@ -1084,13 +1147,174 @@ async function handleReplyForActiveRun(
     reply_kind: message.kind,
     reply_id: message.kind === "interactive_reply" ? message.reply_id : null,
     text_length: message.kind === "text" ? message.text.length : null,
+    has_image: message.kind === "image",
+    has_audio: message.kind === "audio",
   });
 
   const currentNode = nodes.get(run.current_node_key!)!;
 
-  // Two ways a reply can advance:
+  if (
+    currentNode.node_type === "collect_input" &&
+    currentNode.config.input_type === "text_audio_or_image" &&
+    (message.kind === "text" ||
+      message.kind === "audio" ||
+      message.kind === "image")
+  ) {
+    const cfg = currentNode.config as unknown as CollectInputNodeConfig;
+    const descriptionKey = cfg.var_key;
+    const imageKey = cfg.image_var_key;
+    const pairStateKey = `__flow_pair_${currentNode.node_key}`;
+    const savedPairState = run.vars[pairStateKey];
+    const pairState =
+      savedPairState && typeof savedPairState === "object"
+        ? (savedPairState as {
+            asked_for_image?: boolean;
+            asked_for_description?: boolean;
+            completion_prompt_sent?: boolean;
+          })
+        : {};
+    const hasDescription =
+      typeof run.vars[descriptionKey] === "string" &&
+      Boolean((run.vars[descriptionKey] as string).trim());
+    const hasImage =
+      typeof imageKey === "string" &&
+      typeof run.vars[imageKey] === "string" &&
+      Boolean((run.vars[imageKey] as string).trim());
+    const doneKeyword = (cfg.done_keyword ?? "DONE").trim().toLowerCase();
+    const isDoneSignal =
+      message.kind === "text" &&
+      doneKeyword.length > 0 &&
+      message.text.trim().toLowerCase() === doneKeyword;
+
+    if (isDoneSignal && hasDescription && hasImage) {
+      const nextVars = { ...run.vars };
+      delete nextVars[pairStateKey];
+      if (
+        !cfg.next_node_key ||
+        !(await claimReplyTransition(db, run, cfg.next_node_key, { vars: nextVars }))
+      ) {
+        return lostReplyRace(db, run, currentNode.node_key);
+      }
+      run.vars = nextVars;
+      await logEvent(db, run.id, "node_entered", currentNode.node_key, {
+        submitted_with: cfg.done_keyword ?? "DONE",
+        description_present: true,
+        image_present: true,
+      });
+      const outcome = await advanceFromNodeKey(db, run, cfg.next_node_key, nodes);
+      return { consumed: true, flow_run_id: run.id, outcome: outcome.outcome };
+    }
+
+    const nextVars = { ...run.vars };
+    let capturedKey: string | null = null;
+    let capturedKind: "description" | "image" | null = null;
+    if (!isDoneSignal && (message.kind === "text" || message.kind === "audio")) {
+      const part =
+        message.kind === "text"
+          ? message.text.trim()
+          : `[Voice message] ${message.media_url}`;
+      if (part) {
+        const previous =
+          typeof nextVars[descriptionKey] === "string"
+            ? (nextVars[descriptionKey] as string).trim()
+            : "";
+        nextVars[descriptionKey] = previous ? `${previous}\n${part}` : part;
+        capturedKey = descriptionKey;
+        capturedKind = "description";
+      }
+    } else if (message.kind === "image") {
+      if (!hasImage && imageKey) {
+        nextVars[imageKey] = message.media_url;
+        capturedKey = imageKey;
+        capturedKind = "image";
+      }
+      const caption = message.caption?.trim();
+      if (caption) {
+        const previous =
+          typeof nextVars[descriptionKey] === "string"
+            ? (nextVars[descriptionKey] as string).trim()
+            : "";
+        nextVars[descriptionKey] = previous
+          ? `${previous}\n${caption}`
+          : caption;
+        capturedKey = capturedKey ?? descriptionKey;
+        capturedKind = capturedKind ?? "description";
+      }
+    }
+
+    const nowHasDescription =
+      typeof nextVars[descriptionKey] === "string" &&
+      Boolean((nextVars[descriptionKey] as string).trim());
+    const nowHasImage =
+      typeof imageKey === "string" &&
+      typeof nextVars[imageKey] === "string" &&
+      Boolean((nextVars[imageKey] as string).trim());
+    const complete = nowHasDescription && nowHasImage;
+
+    // Text/audio messages can arrive in several parts. Keep appending
+    // them until the user sends the configured completion keyword.
+    const shouldPromptForMissing = isDoneSignal || !complete;
+    let promptToSend: string | null = null;
+    if (shouldPromptForMissing) {
+      const missingImage = nowHasDescription && !nowHasImage;
+      const askedKey = missingImage ? "asked_for_image" : "asked_for_description";
+      if (isDoneSignal || !pairState[askedKey]) {
+        promptToSend = collectInputPromptForState(cfg, nextVars);
+        pairState[askedKey] = true;
+      }
+    } else if (!pairState.completion_prompt_sent) {
+      promptToSend = cfg.completion_prompt ?? "";
+      pairState.completion_prompt_sent = true;
+    }
+
+    nextVars[pairStateKey] = pairState;
+    if (
+      !(await claimReplyTransition(db, run, currentNode.node_key, {
+        vars: nextVars,
+      }))
+    ) {
+      return lostReplyRace(db, run, currentNode.node_key);
+    }
+    run.vars = nextVars;
+    await logEvent(db, run.id, "node_entered", currentNode.node_key, {
+      captured_key: capturedKey,
+      captured_kind: capturedKind ?? message.kind,
+      captured_length:
+        message.kind === "text"
+          ? message.text.trim().length
+          : message.kind === "audio" || message.kind === "image"
+            ? message.media_url.length
+            : 0,
+      description_present: nowHasDescription,
+      image_present: nowHasImage,
+      waiting_for: !nowHasDescription
+        ? "description"
+        : !nowHasImage
+          ? "image"
+          : isDoneSignal
+            ? "completion_keyword"
+            : null,
+    });
+    if (promptToSend) {
+      await sendCollectInputFollowup(
+        db,
+        run,
+        currentNode.node_key,
+        interpolateVars(promptToSend, run.vars),
+      );
+    }
+    return {
+      consumed: true,
+      flow_run_id: run.id,
+      outcome: "waiting_for_more_input",
+    };
+  }
+
+  // Four ways a reply can advance:
   //   1. Interactive button/list tap on a send_buttons/send_list node.
   //   2. Text reply on a collect_input node — capture into vars.
+  //   3. Image reply on an image-mode collect_input node — capture its URL.
+  //   4. Audio reply on an audio-mode collect_input node — capture its URL.
   //
   // Everything else falls through to the fallback policy below.
   let matched: string | null = null;
@@ -1101,11 +1325,21 @@ async function handleReplyForActiveRun(
   ) {
     matched = matchReplyId(currentNode, message.reply_id);
   } else if (
-    message.kind === "text" &&
-    currentNode.node_type === "collect_input"
+    currentNode.node_type === "collect_input" &&
+    ((message.kind === "text" &&
+      ["text", "text_or_audio"].includes(
+        String(currentNode.config.input_type ?? "text"),
+      )) ||
+      (message.kind === "image" &&
+        currentNode.config.input_type === "image") ||
+      (message.kind === "audio" &&
+        ["audio", "text_or_audio"].includes(
+          String(currentNode.config.input_type),
+        )))
   ) {
     const cfg = currentNode.config as unknown as CollectInputNodeConfig;
-    const captured = message.text.trim();
+    const captured =
+      message.kind === "text" ? message.text.trim() : message.media_url;
     if (captured.length > 0 && cfg.var_key && cfg.next_node_key) {
       const newVars = { ...run.vars, [cfg.var_key]: captured };
       if (!(await claimReplyTransition(db, run, cfg.next_node_key, { vars: newVars }))) {
@@ -1177,16 +1411,15 @@ async function handleReplyForActiveRun(
       } else if (currentNode.node_type === "send_list") {
         await sendListAndSuspend(db, run, currentNode);
       } else if (currentNode.node_type === "collect_input") {
-        // Customer typed something we couldn't accept (empty after trim,
-        // or var_key missing — rare). Re-send the prompt so they try again.
+        // Customer sent a reply that doesn't match this input step. For
+        // pair mode, repeat the prompt for whichever item is still missing.
         const cfg = currentNode.config as unknown as CollectInputNodeConfig;
-        await engineSendText({
-          accountId: run.account_id,
-          userId: run.user_id,
-          conversationId: run.conversation_id!,
-          contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
-        });
+        await sendCollectInputFollowup(
+          db,
+          run,
+          currentNode.node_key,
+          interpolateVars(collectInputPromptForState(cfg, run.vars), run.vars),
+        );
       }
     } catch (err) {
       await logEvent(db, run.id, "error", currentNode.node_key, {
@@ -1209,6 +1442,59 @@ async function handleReplyForActiveRun(
     return { consumed: true, flow_run_id: run.id, outcome: "handed_off" };
   }
   return { consumed: true, flow_run_id: run.id, outcome: "completed" };
+}
+
+function collectInputPromptForState(
+  cfg: CollectInputNodeConfig,
+  vars: Record<string, unknown>,
+): string {
+  if (cfg.input_type === "text_audio_or_image") {
+    const hasDescription =
+      typeof vars[cfg.var_key] === "string" &&
+      Boolean((vars[cfg.var_key] as string).trim());
+    const hasImage =
+      typeof cfg.image_var_key === "string" &&
+      typeof vars[cfg.image_var_key] === "string" &&
+      Boolean((vars[cfg.image_var_key] as string).trim());
+    if (hasDescription && !hasImage) {
+      return cfg.missing_image_prompt ?? cfg.prompt_text;
+    }
+    if (hasImage && !hasDescription) {
+      return cfg.missing_description_prompt ?? cfg.prompt_text;
+    }
+    if (hasImage && hasDescription) {
+      return cfg.completion_prompt ?? cfg.prompt_text;
+    }
+  }
+  return cfg.prompt_text;
+}
+
+async function sendCollectInputFollowup(
+  db: AdminClient,
+  run: FlowRunRow,
+  nodeKey: string,
+  text: string,
+): Promise<void> {
+  const { whatsapp_message_id } = await engineSendText({
+    accountId: run.account_id,
+    userId: run.user_id,
+    conversationId: run.conversation_id!,
+    contactId: run.contact_id!,
+    text,
+  });
+  await logEvent(db, run.id, "message_sent", nodeKey, {
+    node_type: "collect_input",
+    whatsapp_message_id,
+  });
+  const { data: msg } = await db
+    .from("messages")
+    .select("id")
+    .eq("message_id", whatsapp_message_id)
+    .maybeSingle();
+  await db
+    .from("flow_runs")
+    .update({ last_prompt_message_id: (msg as { id: string } | null)?.id ?? null })
+    .eq("id", run.id);
 }
 
 async function claimFallbackTransition(

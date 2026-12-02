@@ -108,8 +108,9 @@ export interface HandoffNodeConfig {
 }
 
 /**
- * Captures the customer's next free-text reply into
- * `flow_runs.vars[var_key]`, then advances.
+ * Captures a configured reply into `flow_runs.vars`. The pair mode
+ * accepts a text/voice description and an image in either order, asking
+ * for whichever item is still missing before advancing.
  *
  * v1.5 ships without runtime validation (`validation` is accepted on
  * the config for forward compat but ignored by the runner); the
@@ -119,8 +120,23 @@ export interface HandoffNodeConfig {
 export interface CollectInputNodeConfig {
   /** Prompt text sent to the customer before they reply. */
   prompt_text: string;
+  /** Expected reply type; omitted on older flows and treated as text. */
+  input_type?:
+    | "text"
+    | "audio"
+    | "text_or_audio"
+    | "image"
+    | "text_audio_or_image";
+  /** Additional config used by text_audio_or_image mode. */
+  image_var_key?: string;
+  missing_image_prompt?: string;
+  missing_description_prompt?: string;
+  /** Asked after both inputs arrive; may instruct the customer to send DONE. */
+  completion_prompt?: string;
+  /** Text command that submits the collected description and image. */
+  done_keyword?: string;
   /**
-   * Key under which to store the captured text in
+   * Key under which to store the captured reply in
    * `flow_runs.vars`. Stable identifier — used by downstream
    * `condition` nodes and `handoff` notes via interpolation.
    */
@@ -217,6 +233,7 @@ export type FirstInboundTriggerConfig = Record<string, never>;
 export type FlowTriggerConfig =
   | { trigger_type: "keyword"; config: KeywordTriggerConfig }
   | { trigger_type: "first_inbound_message"; config: FirstInboundTriggerConfig }
+  | { trigger_type: "any_inbound_message"; config: Record<string, never> }
   | { trigger_type: "manual"; config: Record<string, never> };
 
 // ============================================================
@@ -234,7 +251,11 @@ export interface FlowRow {
   name: string;
   description: string | null;
   status: "draft" | "active" | "archived";
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
+  trigger_type:
+    | "keyword"
+    | "first_inbound_message"
+    | "any_inbound_message"
+    | "manual";
   trigger_config: KeywordTriggerConfig | FirstInboundTriggerConfig | Record<string, unknown>;
   entry_node_id: string | null;
   fallback_policy: FlowFallbackPolicy;
@@ -331,6 +352,20 @@ export type ParsedInbound =
       /** The visible title of the tapped option (for logging). */
       reply_title: string;
       meta_message_id: string;
+    }
+  | {
+      kind: "image";
+      /** Durable or proxy URL saved on the inbound messages row. */
+      media_url: string;
+      /** Optional caption sent with the image. */
+      caption: string | null;
+      meta_message_id: string;
+    }
+  | {
+      kind: "audio";
+      /** Durable or proxy URL for the inbound voice/audio message. */
+      media_url: string;
+      meta_message_id: string;
     };
 
 export interface DispatchInboundInput {
@@ -357,6 +392,7 @@ export interface DispatchInboundResult {
   /** For diagnostics. */
   outcome?:
     | "advanced"
+    | "waiting_for_more_input"
     | "started"
     | "completed"
     | "handed_off"
