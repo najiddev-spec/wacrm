@@ -1485,7 +1485,20 @@ function isNewInquiryReply(message: WhatsAppMessage): boolean {
   if (!reply) return false
   const title = reply.title?.trim().toLowerCase()
   const id = reply.id?.trim().toLowerCase()
-  return title === 'new' || id === 'new' || id === 'start_new_inquiry'
+  // The Teekhe "start another enquiry" quick reply is shown as a thumbs-up
+  // button. Match its visible title as well as the stable IDs used by older
+  // saved quick replies, so the tap starts a fresh conversation instead of
+  // being consumed as an ordinary reply to a completed flow.
+  const normalizedTitle = title?.replace(/[\uFE0E\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, '')
+  const normalizedId = id?.replace(/[\s-]+/g, '_')
+  return (
+    title === 'new' ||
+    normalizedTitle === '👍' ||
+    id === 'new' ||
+    normalizedId === 'start_new_inquiry' ||
+    normalizedId === 'start_over' ||
+    normalizedId === 'new_issue'
+  )
 }
 
 async function startNewInquiryConversation(
