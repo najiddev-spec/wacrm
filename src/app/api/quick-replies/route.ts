@@ -45,6 +45,8 @@ export async function POST(request: Request) {
 
   let content_text: string | null = null
   let interactive_payload: unknown = null
+  let image_path: string | null = null
+  let image_name: string | null = null
 
   if (kind === 'interactive') {
     const result = validateInteractivePayload(body.interactive_payload)
@@ -54,16 +56,28 @@ export async function POST(request: Request) {
     interactive_payload = body.interactive_payload
   } else {
     const text = typeof body.content_text === 'string' ? body.content_text : ''
-    if (!text.trim()) {
+    const requestedPath = typeof body.image_path === 'string' ? body.image_path : ''
+    const prefix = `account-${ctx.accountId}/quick-replies/`
+    if (requestedPath && (!requestedPath.startsWith(prefix) || requestedPath.length <= prefix.length || requestedPath.includes('..') || requestedPath.includes('\\') || requestedPath.slice(prefix.length).includes('/'))) {
+      return NextResponse.json({ error: t('quickReplies.imageInvalid') }, { status: 400 })
+    }
+    if (!text.trim() && !requestedPath) {
       return NextResponse.json(
         { error: t('quickReplies.contentTextRequired') },
         { status: 400 },
       )
     }
-    content_text = text
+    content_text = text.trim() ? text : null
+    image_path = requestedPath || null
+    image_name = typeof body.image_name === 'string' ? body.image_name.slice(0, 255) : null
   }
 
-  const { data, error } = await supabaseAdmin()
+  const admin = supabaseAdmin()
+  const image_url = image_path
+    ? admin.storage.from('chat-media').getPublicUrl(image_path).data.publicUrl
+    : null
+
+  const { data, error } = await admin
     .from('quick_replies')
     .insert({
       account_id: ctx.accountId,
@@ -72,6 +86,9 @@ export async function POST(request: Request) {
       kind,
       content_text,
       interactive_payload,
+      image_path,
+      image_name,
+      image_url,
     })
     .select()
     .single()

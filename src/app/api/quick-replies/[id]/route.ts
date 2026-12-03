@@ -37,14 +37,24 @@ export async function PATCH(
   }
   if (!isUuid(id)) return notFound()
 
-  const { data: stored, error: loadError } = await supabaseAdmin()
+  const admin = supabaseAdmin()
+  const { data: stored, error: loadError } = await admin
     .from('quick_replies')
-    .select('kind, content_text, interactive_payload')
+    .select('kind, content_text, interactive_payload, image_path')
     .eq('id', id)
     .eq('account_id', ctx.accountId)
     .maybeSingle()
   if (loadError) return NextResponse.json({ error: loadError.message }, { status: 500 })
   if (!stored) return notFound()
+
+  if ('image_path' in body && body.image_path != null) {
+    const path = typeof body.image_path === 'string' ? body.image_path : ''
+    const prefix = `account-${ctx.accountId}/quick-replies/`
+    if (!path.startsWith(prefix) || path.length <= prefix.length || path.includes('..') || path.includes('\\') || path.slice(prefix.length).includes('/')) {
+      return NextResponse.json({ error: t('quickReplies.imageInvalid') }, { status: 400 })
+    }
+    body.image_url = admin.storage.from('chat-media').getPublicUrl(path).data.publicUrl
+  }
 
   const patch = resolveQuickReplyPatch(body, stored as StoredQuickReply)
   if (!patch.ok) return NextResponse.json({ error: patch.error }, { status: 400 })
@@ -53,12 +63,16 @@ export async function PATCH(
     return NextResponse.json({ ok: true })
   }
 
-  const { error } = await supabaseAdmin()
+  const { error } = await admin
     .from('quick_replies')
     .update(patch.update)
     .eq('id', id)
     .eq('account_id', ctx.accountId)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  const nextImagePath = patch.update.image_path as string | null | undefined
+  if (stored.image_path && stored.image_path !== nextImagePath) {
+    void admin.storage.from('chat-media').remove([stored.image_path]).then(() => {})
+  }
   return NextResponse.json({ ok: true })
 }
 
@@ -76,13 +90,16 @@ export async function DELETE(
 
   if (!isUuid(id)) return notFound()
 
-  const { data: deleted, error } = await supabaseAdmin()
+  const admin = supabaseAdmin()
+  const { data: deleted, error } = await admin
     .from('quick_replies')
     .delete()
     .eq('id', id)
     .eq('account_id', ctx.accountId)
-    .select('id')
+    .select('id, image_path')
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!deleted || deleted.length === 0) return notFound()
+  const imagePath = deleted[0].image_path as string | null
+  if (imagePath) void admin.storage.from('chat-media').remove([imagePath]).then(() => {})
   return NextResponse.json({ ok: true })
 }

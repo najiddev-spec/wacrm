@@ -707,6 +707,10 @@ export interface QuickReply {
   kind: QuickReplyKind;
   /** Set when `kind === 'text'`. */
   content_text?: string | null;
+  /** Optional image attached to a reusable text quick reply. */
+  image_url?: string | null;
+  image_path?: string | null;
+  image_name?: string | null;
   /** Set when `kind === 'interactive'`. */
   interactive_payload?: InteractiveMessagePayload | null;
   created_at: string;

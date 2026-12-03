@@ -437,6 +437,12 @@
       "quickReplyMessagePlaceholder": "Write the message...",
       "quickReplyTitleRequired": "Enter a name for this quick reply.",
       "quickReplyTextRequired": "Enter the message text.",
+      "quickReplyAddImage": "Add image",
+      "quickReplyRemoveImage": "Remove image",
+      "quickReplyImageAlt": "Quick reply image",
+      "quickReplyImageInvalid": "Choose a PNG, JPEG, or WebP image.",
+      "quickReplyImageTooLarge": "Image must be 5 MB or smaller.",
+      "quickReplyImageDraftExists": "Send or remove the current attachment before choosing an image quick reply.",
       "quickReplyCreated": "Quick reply added.",
       "quickReplyUpdated": "Quick reply updated.",
       "quickReplySaveFailed": "Couldn't save the quick reply.",
@@ -2289,6 +2295,12 @@
       "kindText": "Text",
       "kindInteractive": "Interactive",
       "textPlaceholder": "The message text to insert",
+      "addImage": "Add image",
+      "removeImage": "Remove image",
+      "imageAlt": "Quick reply image",
+      "imageInvalid": "Choose a PNG, JPEG, or WebP image.",
+      "imageTooLarge": "Image must be 5 MB or smaller.",
+      "contentRequired": "Enter message text or add an image.",
       "cancel": "Cancel",
       "save": "Save"
     }
@@ -2941,7 +2953,8 @@
     },
     "quickReplies": {
       "kindInvalid": "kind must be \"text\" or \"interactive\"",
-      "contentTextRequired": "content_text is required for text quick replies",
+      "contentTextRequired": "Text quick replies need a message or an image",
+      "imageInvalid": "The image path is invalid",
       "titleRequired": "title is required"
     },
     "broadcast": {

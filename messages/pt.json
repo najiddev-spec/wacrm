@@ -437,6 +437,12 @@
       "quickReplyMessagePlaceholder": "Escreva a mensagem...",
       "quickReplyTitleRequired": "Digite um nome para esta resposta rápida.",
       "quickReplyTextRequired": "Digite o texto da mensagem.",
+      "quickReplyAddImage": "Adicionar imagem",
+      "quickReplyRemoveImage": "Remover imagem",
+      "quickReplyImageAlt": "Imagem da resposta rápida",
+      "quickReplyImageInvalid": "Escolha uma imagem PNG, JPEG ou WebP.",
+      "quickReplyImageTooLarge": "A imagem deve ter até 5 MB.",
+      "quickReplyImageDraftExists": "Envie ou remova o anexo atual antes de escolher uma resposta com imagem.",
       "quickReplyCreated": "Resposta rápida adicionada.",
       "quickReplyUpdated": "Resposta rápida atualizada.",
       "quickReplySaveFailed": "Não foi possível salvar a resposta rápida.",
@@ -2289,6 +2295,12 @@
       "kindText": "Texto",
       "kindInteractive": "Interativa",
       "textPlaceholder": "O texto da mensagem a inserir",
+      "addImage": "Adicionar imagem",
+      "removeImage": "Remover imagem",
+      "imageAlt": "Imagem da resposta rápida",
+      "imageInvalid": "Escolha uma imagem PNG, JPEG ou WebP.",
+      "imageTooLarge": "A imagem deve ter até 5 MB.",
+      "contentRequired": "Digite uma mensagem ou adicione uma imagem.",
       "cancel": "Cancelar",
       "save": "Salvar"
     }
@@ -2941,7 +2953,8 @@
     },
     "quickReplies": {
       "kindInvalid": "O tipo deve ser \"text\" ou \"interactive\"",
-      "contentTextRequired": "O texto é obrigatório para respostas rápidas de texto",
+      "contentTextRequired": "A resposta rápida precisa de texto ou uma imagem",
+      "imageInvalid": "O caminho da imagem é inválido",
       "titleRequired": "O título é obrigatório"
     },
     "broadcast": {

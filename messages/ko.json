@@ -437,6 +437,12 @@
       "quickReplyMessagePlaceholder": "메시지를 입력하세요...",
       "quickReplyTitleRequired": "빠른 답장 이름을 입력하세요.",
       "quickReplyTextRequired": "메시지 내용을 입력하세요.",
+      "quickReplyAddImage": "이미지 추가",
+      "quickReplyRemoveImage": "이미지 삭제",
+      "quickReplyImageAlt": "빠른 답장 이미지",
+      "quickReplyImageInvalid": "PNG, JPEG 또는 WebP 이미지를 선택하세요.",
+      "quickReplyImageTooLarge": "이미지는 5MB 이하여야 합니다.",
+      "quickReplyImageDraftExists": "이미지 빠른 답장을 선택하기 전에 현재 첨부 파일을 보내거나 삭제하세요.",
       "quickReplyCreated": "빠른 답장이 추가되었습니다.",
       "quickReplyUpdated": "빠른 답장이 수정되었습니다.",
       "quickReplySaveFailed": "빠른 답장을 저장하지 못했습니다.",
@@ -2289,6 +2295,12 @@
       "kindText": "텍스트",
       "kindInteractive": "인터랙티브",
       "textPlaceholder": "삽입할 메시지 텍스트",
+      "addImage": "이미지 추가",
+      "removeImage": "이미지 삭제",
+      "imageAlt": "빠른 답장 이미지",
+      "imageInvalid": "PNG, JPEG 또는 WebP 이미지를 선택하세요.",
+      "imageTooLarge": "이미지는 5MB 이하여야 합니다.",
+      "contentRequired": "메시지를 입력하거나 이미지를 추가하세요.",
       "cancel": "취소",
       "save": "저장"
     }
@@ -2941,7 +2953,8 @@
     },
     "quickReplies": {
       "kindInvalid": "종류는 \"text\" 또는 \"interactive\"여야 합니다",
-      "contentTextRequired": "텍스트 빠른 답장에는 내용이 필요합니다",
+      "contentTextRequired": "빠른 답장에는 텍스트 또는 이미지가 필요합니다",
+      "imageInvalid": "이미지 경로가 올바르지 않습니다",
       "titleRequired": "제목은 필수입니다"
     },
     "broadcast": {

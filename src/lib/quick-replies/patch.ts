@@ -9,6 +9,7 @@ export interface StoredQuickReply {
   kind: QuickReplyKind
   content_text: string | null
   interactive_payload: unknown
+  image_path?: string | null
 }
 
 export type QuickReplyPatchResult =
@@ -37,12 +38,25 @@ export function resolveQuickReplyPatch(
     if (kind === 'interactive') {
       update.interactive_payload = body.interactive_payload
       update.content_text = null
+      update.image_path = null
+      update.image_url = null
+      update.image_name = null
     } else {
       update.content_text = body.content_text
       update.interactive_payload = null
+      if ('image_path' in body) {
+        update.image_path = body.image_path ?? null
+        update.image_name = body.image_name ?? null
+        update.image_url = body.image_url ?? null
+      }
     }
   } else {
     if ('content_text' in body) update.content_text = body.content_text ?? null
+    if ('image_path' in body) {
+      update.image_path = body.image_path ?? null
+      update.image_name = body.image_name ?? null
+      update.image_url = body.image_url ?? null
+    }
     if ('interactive_payload' in body) {
       update.interactive_payload = body.interactive_payload ?? null
     }
@@ -61,7 +75,8 @@ export function resolveQuickReplyPatch(
 
   if (kind === 'text') {
     const text = merged.content_text
-    if (typeof text !== 'string' || !text.trim()) {
+    const hasImage = typeof merged.image_path === 'string' && !!merged.image_path
+    if ((!text || typeof text !== 'string' || !text.trim()) && !hasImage) {
       return { ok: false, error: t('quickReplies.contentTextRequired') }
     }
   }

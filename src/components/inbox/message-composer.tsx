@@ -80,6 +80,7 @@ export interface SendMediaPayload {
   /** Original file name — surfaced to the recipient for documents. */
   filename?: string;
   replyToId?: string;
+  cleanupOnFailure?: boolean;
 }
 
 interface ReplyDraft {
@@ -107,6 +108,8 @@ interface MediaDraft {
   path: string;
   filename: string;
   caption: string;
+  /** Saved quick-reply files belong to the library and must not be deleted on discard. */
+  cleanupOnDiscard?: boolean;
 }
 
 interface MessageComposerProps {
@@ -186,8 +189,8 @@ export function MessageComposer({
   }, [draft]);
 
   // Best-effort GC of a staged object the user never sent. Fire-and-forget.
-  const removeStaged = useCallback((path: string | undefined) => {
-    if (!path) return;
+  const removeStaged = useCallback((path: string | undefined, shouldDelete = true) => {
+    if (!path || !shouldDelete) return;
     void deleteAccountMedia(CHAT_MEDIA_BUCKET, path).catch(() => {});
   }, []);
 
@@ -223,7 +226,7 @@ export function MessageComposer({
       cancelledRef.current = true;
       // stop() releases the mic stream + audio context inside opus-recorder.
       void recorderRef.current?.stop().catch(() => {});
-      removeStaged(draftRef.current?.path);
+      removeStaged(draftRef.current?.path, draftRef.current?.cleanupOnDiscard);
     };
   }, [clearTimer, removeStaged]);
 
@@ -378,6 +381,26 @@ export function MessageComposer({
         openInteractiveBuilder(qr.interactive_payload);
         return;
       }
+      if (qr.image_url && qr.image_path) {
+        if (draft) {
+          toast.error(t("quickReplyImageDraftExists"));
+          return;
+        }
+        const caption = [text.trim(), qr.content_text?.trim()].filter(Boolean).join("\n");
+        setDraft({
+          kind: "image",
+          mediaUrl: qr.image_url,
+          path: qr.image_path,
+          filename: qr.image_name ?? t("quickReplyImageAlt"),
+          caption,
+          cleanupOnDiscard: false,
+        });
+        setText("");
+        requestAnimationFrame(() => {
+          if (textareaRef.current) textareaRef.current.style.height = "auto";
+        });
+        return;
+      }
       const body = qr.content_text ?? "";
       // Separate the snippet from any existing draft with a newline so the
       // words don't run together ("Thanks" + "we'll…" → "Thankswe'll…").
@@ -393,7 +416,7 @@ export function MessageComposer({
         }
       });
     },
-    [openInteractiveBuilder, adjustHeight],
+    [openInteractiveBuilder, adjustHeight, draft, text, t],
   );
 
   // Upload a captured file to chat-media and stage it as a draft.
@@ -417,8 +440,8 @@ export function MessageComposer({
       try {
         const { publicUrl, path } = await uploadAccountMedia(CHAT_MEDIA_BUCKET, file);
         // Replacing an existing draft? GC the previous object first.
-        removeStaged(draftRef.current?.path);
-        setDraft({ kind, mediaUrl: publicUrl, path, filename: file.name, caption: "" });
+        removeStaged(draftRef.current?.path, draftRef.current?.cleanupOnDiscard);
+        setDraft({ kind, mediaUrl: publicUrl, path, filename: file.name, caption: "", cleanupOnDiscard: true });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : t("uploadFailed"));
       } finally {
@@ -454,8 +477,8 @@ export function MessageComposer({
       setBusy(true);
       try {
         const { publicUrl, path } = await uploadAccountMedia(CHAT_MEDIA_BUCKET, file);
-        removeStaged(draftRef.current?.path);
-        setDraft({ kind: "audio", mediaUrl: publicUrl, path, filename: file.name, caption: "" });
+        removeStaged(draftRef.current?.path, draftRef.current?.cleanupOnDiscard);
+        setDraft({ kind: "audio", mediaUrl: publicUrl, path, filename: file.name, caption: "", cleanupOnDiscard: true });
       } catch (err) {
         toast.error(err instanceof Error ? err.message : t("uploadFailed"));
       } finally {
@@ -534,6 +557,7 @@ export function MessageComposer({
         draft.kind === "audio" ? undefined : draft.caption.trim() || undefined,
       filename: draft.kind === "document" ? draft.filename : undefined,
       replyToId: replyTo?.id,
+      cleanupOnFailure: draft.cleanupOnDiscard,
     });
     // The object is now owned by the sent message — clear without GC.
     setDraft(null);
@@ -542,9 +566,9 @@ export function MessageComposer({
 
   // Discard GCs the staged object — it was uploaded but never sent.
   const discardDraft = useCallback(() => {
-    removeStaged(draft?.path);
+    removeStaged(draft?.path, draft?.cleanupOnDiscard);
     setDraft(null);
-  }, [draft?.path, removeStaged]);
+  }, [draft?.path, draft?.cleanupOnDiscard, removeStaged]);
 
   const setCaption = useCallback((caption: string) => {
     setDraft((d) => (d ? { ...d, caption } : d));
